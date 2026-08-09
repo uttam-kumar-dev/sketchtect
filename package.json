@@ -1,0 +1,16 @@
+{
+  "name": "sketchtect",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Open source AI system design interview platform. Chat, voice, and live diagramming, with local models supported first and API models like Groq as an optional layer.",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev:server": "npm run dev --workspace=apps/server",
+    "dev:web": "npm run dev --workspace=apps/web",
+    "build": "npm run build --workspaces --if-present"
+  },
+  "license": "MIT"
+}

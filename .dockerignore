@@ -1,0 +1,8 @@
+**/node_modules
+**/dist
+apps/server/.venv
+apps/server/__pycache__
+**/__pycache__
+.git
+*.md
+docker

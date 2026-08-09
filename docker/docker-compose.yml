@@ -1,0 +1,79 @@
+services:
+  # ollama:
+  #   image: ollama/ollama:latest
+  #   container_name: sketchtect-ollama
+  #   ports:
+  #     - "11434:11434"
+  #   volumes:
+  #     - ollama-data:/root/.ollama
+  #   restart: unless-stopped
+
+  postgres:
+    image: postgres:18-alpine
+    container_name: sketchtect-postgres
+    environment:
+      POSTGRES_USER: sketchtect
+      POSTGRES_PASSWORD: sketchtect
+      POSTGRES_DB: sketchtect
+    ports:
+      - "5432:5432"
+    volumes:
+      - db-data:/var/lib/postgresql
+    restart: unless-stopped
+
+  server:
+    build:
+      context: ../apps/server
+      dockerfile: Dockerfile
+    container_name: sketchtect-server
+    ports:
+      - "8000:8000"
+    environment:
+      DEFAULT_MODEL_PROVIDER: ${DEFAULT_MODEL_PROVIDER:-ollama}
+      # Option A (default): talk to Ollama running on your host machine.
+      OLLAMA_BASE_URL: http://host.docker.internal:11434
+      # Option B: talk to the "ollama" service above instead, once uncommented.
+      # OLLAMA_BASE_URL: http://ollama:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.1}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_MODEL: ${GROQ_MODEL:-llama-3.3-70b-versatile}
+      DEFAULT_STT_PROVIDER: ${DEFAULT_STT_PROVIDER:-local_whisper}
+      DEFAULT_TTS_PROVIDER: ${DEFAULT_TTS_PROVIDER:-local_pyttsx3}
+      WHISPER_MODEL_SIZE: ${WHISPER_MODEL_SIZE:-small}
+      WHISPER_DEVICE: ${WHISPER_DEVICE:-cpu}
+      WHISPER_COMPUTE_TYPE: ${WHISPER_COMPUTE_TYPE:-int8}
+      WHISPER_CPU_THREADS: ${WHISPER_CPU_THREADS:-0}
+      WHISPER_NUM_WORKERS: ${WHISPER_NUM_WORKERS:-1}
+      WHISPER_BEAM_SIZE: ${WHISPER_BEAM_SIZE:-5}
+      TTS_RATE: ${TTS_RATE:-175}
+      ELEVENLABS_API_KEY: ${ELEVENLABS_API_KEY:}
+      ELEVENLABS_VOICE_ID: ${ELEVENLABS_VOICE_ID:}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
+      DATABASE_URL: ${DATABASE_URL:-postgresql://sketchtect:sketchtect@postgres:5432/sketchtect}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - whisper-cache:/root/.cache/huggingface
+    depends_on:
+      - postgres
+    # depends_on:
+    #   - ollama   # uncomment if you enabled the ollama service above
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ..
+      dockerfile: apps/web/Dockerfile
+      args:
+        VITE_API_BASE: ${VITE_API_BASE:-http://localhost:8000}
+    container_name: sketchtect-web
+    ports:
+      - "5173:80"
+    depends_on:
+      - server
+    restart: unless-stopped
+
+volumes:
+  # ollama-data:   # uncomment if you enabled the ollama service above
+  db-data:
+  whisper-cache:
