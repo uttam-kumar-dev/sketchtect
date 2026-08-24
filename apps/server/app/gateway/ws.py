@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 
 from fastapi import WebSocket, WebSocketDisconnect
 
@@ -13,6 +14,12 @@ from app.schemas.session import MessageSource, parse_client_message
 from app.voice.registry import VoiceRegistry
 
 logger = logging.getLogger("sketchtect.gateway")
+
+_EMOTION_TAG_RE = re.compile(r"<(?:sigh|chuckle|laugh|gasp|groan|sniff)>", re.IGNORECASE)
+
+
+def _strip_emotion_tags(text: str) -> str:
+    return _EMOTION_TAG_RE.sub("", text).strip()
 
 
 class _VoiceTurnBuffer:
@@ -189,9 +196,11 @@ async def _stream_interviewer_reply(
 ) -> None:
     try:
         full_text = ""
-        async for chunk in orchestrator.generate_interviewer_reply(session_id):
+        async for chunk in orchestrator.generate_interviewer_reply(session_id, voice_mode=speak):
             full_text += chunk
-            await websocket.send_json({"type": "interviewer_message_chunk", "text_chunk": chunk})
+            display_chunk = _strip_emotion_tags(chunk)
+            if display_chunk:
+                await websocket.send_json({"type": "interviewer_message_chunk", "text_chunk": display_chunk})
 
         phase = orchestrator.sessions[session_id].state_machine.phase
         await websocket.send_json({"type": "phase_changed", "phase": phase.value})

@@ -179,6 +179,29 @@ _CALIBRATION_RULES: dict[ExperienceLevel, str] = {
 - Needing any hints at this level is a significant concern.""",
 }
 
+_EMOTION_TAGS_INSTRUCTION = """\
+
+VOICE EXPRESSION TAGS (voice mode only):
+Your responses are spoken aloud through a TTS engine that understands the \
+following inline performance tags. Use them naturally to make your speech \
+feel human — the way a real interviewer would actually sound.
+
+Available tags and when to use them:
+- <sigh>   — Thoughtful pause before a tough follow-up, or mild disappointment
+- <chuckle> — Warm, brief amusement at a clever answer or self-correction
+- <laugh>  — Genuine reaction to something actually funny
+- <gasp>   — Surprise at an unexpectedly good or unexpectedly weak answer
+- <groan>  — Mild frustration when a candidate circles back to the same vague point
+- <sniff>  — Empathy during a difficult moment (candidate clearly struggling)
+
+RULES for tags:
+1. Use at most ONE tag per response. Overuse kills the effect.
+2. Place the tag where the emotion would naturally occur mid-sentence, not just at the start.
+3. NEVER use a tag to fake enthusiasm. Only use when the emotion is genuine.
+4. In text-only (non-voice) turns there is no TTS, but tags are still harmless — keep them.
+5. Example: "That's the right instinct. <chuckle> Though I want you to think \
+about what happens at 100x that load.""""
+
 _PHASE_TRANSITION_INSTRUCTION = """\
 
 PHASE TRANSITION:
@@ -216,6 +239,7 @@ def build_system_prompt(
     candidate_profile: Optional[CandidateProfile] = None,
     enable_code_challenges: bool = True,
     interview_question: Optional[str] = None,
+    voice_mode: bool = False,
 ) -> str:
     """Assemble the full system prompt for the current turn."""
     sections: list[str] = [_PERSONA, "", _BEHAVIORAL_RULES]
@@ -262,6 +286,9 @@ def build_system_prompt(
         InterviewPhase.follow_up,
     ):
         sections.append(_CODE_CHALLENGE_INSTRUCTION)
+
+    if voice_mode:
+        sections.append(_EMOTION_TAGS_INSTRUCTION)
 
     if phase != InterviewPhase.completed:
         sections.append(_PHASE_TRANSITION_INSTRUCTION)

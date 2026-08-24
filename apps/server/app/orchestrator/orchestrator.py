@@ -162,11 +162,12 @@ class Orchestrator:
             submitted_at=now,
         )
 
-    def _build_messages(self, session: InterviewSessionState) -> list[ModelMessage]:
+    def _build_messages(self, session: InterviewSessionState, voice_mode: bool = False) -> list[ModelMessage]:
         sys_prompt = build_system_prompt(
             phase=session.state_machine.phase,
             candidate_profile=session.candidate_profile,
             interview_question=session.question_prompt,
+            voice_mode=voice_mode,
         )
         messages = [ModelMessage(role="system", content=sys_prompt)]
 
@@ -184,7 +185,7 @@ class Orchestrator:
 
         return messages
 
-    async def generate_interviewer_reply(self, session_id: str) -> AsyncIterator[str]:
+    async def generate_interviewer_reply(self, session_id: str, voice_mode: bool = False) -> AsyncIterator[str]:
         """
         Streams the interviewer's next message. Call this after recording
         a candidate message and/or a diagram snapshot. Advances the phase
@@ -194,7 +195,7 @@ class Orchestrator:
         session = self.sessions[session_id]
         provider = self.registry.get(session.provider_id)
 
-        options = GenerateOptions(messages=self._build_messages(session))
+        options = GenerateOptions(messages=self._build_messages(session, voice_mode=voice_mode))
 
         phase_marker = "<advance_phase/>"
         # Code challenge tag pattern: <code_challenge prompt="..." language="..." />

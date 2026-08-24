@@ -11,7 +11,7 @@ from app.models.base_provider import GenerateOptions, GenerateResult, ModelProvi
 logger = logging.getLogger(__name__)
 
 FALLBACK_MESSAGE = "The Groq API call failed. Check GROQ_API_KEY and network access."
-DEFAULT_MODEL = "llama-3.3-70b-versatile"
+DEFAULT_MODEL = "openai/gpt-oss-120b"
 
 
 def _to_openai_messages(messages) -> list[dict]:

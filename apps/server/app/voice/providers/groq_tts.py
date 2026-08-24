@@ -17,6 +17,7 @@ Requires the same GROQ_API_KEY used for the LLM and STT providers.
 from __future__ import annotations
 
 import logging
+import re
 from typing import AsyncIterator
 
 import httpx
@@ -27,19 +28,25 @@ logger = logging.getLogger("sketchtect.voice.tts")
 
 DEFAULT_MODEL = "canopylabs/orpheus-v1-english"
 # Valid voices: autumn, diana, hannah (female) | austin, daniel, troy (male)
-DEFAULT_VOICE = "daniel"
-# 200 chars is the Orpheus per-request limit.
+DEFAULT_VOICE = "autumn"
+# 200 chars is the Orpheus per-request limit (spoken characters only).
 _CHUNK_LIMIT = 190
+_EMOTION_TAG_RE = re.compile(r"<(?:sigh|chuckle|laugh|gasp|groan|sniff)>", re.IGNORECASE)
+
+
+def _spoken_len(text: str) -> int:
+    """Character count excluding emotion tags, which produce no spoken audio."""
+    return len(_EMOTION_TAG_RE.sub("", text))
 
 
 def _split_by_limit(text: str, limit: int) -> list[str]:
-    """Split text into chunks that fit within the per-request character limit."""
+    """Split text into chunks whose spoken length fits within the per-request limit."""
     words = text.split()
     chunks: list[str] = []
     current = ""
     for word in words:
         candidate = f"{current} {word}".strip() if current else word
-        if len(candidate) > limit:
+        if _spoken_len(candidate) > limit:
             if current:
                 chunks.append(current)
             current = word
@@ -67,15 +74,17 @@ class GroqOrpheusTts(TtsProvider):
         self.base_url = "https://api.groq.com/openai/v1"
 
     async def _synthesize_chunk(self, client: httpx.AsyncClient, text: str) -> bytes:
+        payload = {
+            "model": self.model,
+            "input": text,
+            "voice": self.voice,
+            "response_format": "wav",
+        }
+        logger.info("Groq TTS request — model=%r voice=%r text=%r", self.model, self.voice, text[:60])
         res = await client.post(
             f"{self.base_url}/audio/speech",
             headers={"Authorization": f"Bearer {self.api_key}"},
-            json={
-                "model": self.model,
-                "input": text,
-                "voice": self.voice,
-                "response_format": "wav",
-            },
+            json=payload,
             timeout=30,
         )
         res.raise_for_status()

@@ -8,8 +8,11 @@ const TARGET_SAMPLE_RATE = 16000;
 // swapping this for something like @ricky0123/vad-web (Silero VAD)
 // without touching the websocket protocol at all, the callbacks below
 // are the only contract that matters.
-const MIN_SPEECH_RMS_THRESHOLD = 0.008;
-const MAX_SPEECH_RMS_THRESHOLD = 0.04;
+const MIN_SPEECH_RMS_THRESHOLD = 0.018;
+const MAX_SPEECH_RMS_THRESHOLD = 0.06;
+// Consecutive above-threshold frames (~11ms each at 4096/48kHz) required
+// before a turn is declared. 11 frames ≈ 120ms, enough to reject fan/AC noise.
+const ONSET_CONFIRMATION_FRAMES = 11;
 
 function downsampleToPcm16(input: Float32Array, inputSampleRate: number): ArrayBuffer {
   const ratio = inputSampleRate / TARGET_SAMPLE_RATE;
@@ -64,6 +67,7 @@ export function useVoiceActivityDetection(callbacks: VadCallbacks) {
   const lastSpeechAtRef = useRef(0);
   const speechStartedAtRef = useRef(0);
   const noiseFloorRef = useRef(MIN_SPEECH_RMS_THRESHOLD / 2);
+  const onsetFramesRef = useRef(0);
 
   const setAiSpeaking = useCallback((speaking: boolean) => {
     isAiSpeakingRef.current = speaking;
@@ -88,13 +92,14 @@ export function useVoiceActivityDetection(callbacks: VadCallbacks) {
       }
       const threshold = Math.min(
         MAX_SPEECH_RMS_THRESHOLD,
-        Math.max(MIN_SPEECH_RMS_THRESHOLD, noiseFloorRef.current * 3.2),
+        Math.max(MIN_SPEECH_RMS_THRESHOLD, noiseFloorRef.current * 4.5),
       );
 
       if (energy > threshold) {
         lastSpeechAtRef.current = now;
+        onsetFramesRef.current += 1;
 
-        if (!inSpeechRef.current) {
+        if (!inSpeechRef.current && onsetFramesRef.current >= ONSET_CONFIRMATION_FRAMES) {
           inSpeechRef.current = true;
           speechStartedAtRef.current = now;
 
@@ -104,8 +109,11 @@ export function useVoiceActivityDetection(callbacks: VadCallbacks) {
           callbacks.onTurnStart(TARGET_SAMPLE_RATE);
           setIsSpeaking(true);
         }
-        callbacks.onAudioChunk(pcm16);
+        if (inSpeechRef.current) {
+          callbacks.onAudioChunk(pcm16);
+        }
       } else if (inSpeechRef.current) {
+        onsetFramesRef.current = 0;
         // Keep sending audio through the hangover window so the tail
         // of the last word is not cut off.
         callbacks.onAudioChunk(pcm16);
@@ -115,10 +123,8 @@ export function useVoiceActivityDetection(callbacks: VadCallbacks) {
         const speechDuration = now - speechStartedAtRef.current;
         if (silenceDuration > adaptiveHangoverMs(speechDuration)) {
           inSpeechRef.current = false;
+          onsetFramesRef.current = 0;
           setIsSpeaking(false);
-          // Always tell the server the turn ended, even for a very
-          // short blip, so any buffered audio is discarded server side
-          // rather than getting silently appended to the next turn.
           callbacks.onTurnEnd();
         }
       }
@@ -141,6 +147,7 @@ export function useVoiceActivityDetection(callbacks: VadCallbacks) {
     audioContextRef.current = null;
     streamRef.current = null;
     inSpeechRef.current = false;
+    onsetFramesRef.current = 0;
     setIsSpeaking(false);
     setIsActive(false);
   }, []);

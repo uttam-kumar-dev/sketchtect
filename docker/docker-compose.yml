@@ -37,6 +37,7 @@ services:
       OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.1}
       GROQ_API_KEY: ${GROQ_API_KEY:-}
       GROQ_MODEL: ${GROQ_MODEL:-llama-3.3-70b-versatile}
+      GROQ_TTS_VOICE: ${GROQ_TTS_VOICE:-autumn}
       DEFAULT_STT_PROVIDER: ${DEFAULT_STT_PROVIDER:-local_whisper}
       DEFAULT_TTS_PROVIDER: ${DEFAULT_TTS_PROVIDER:-local_pyttsx3}
       WHISPER_MODEL_SIZE: ${WHISPER_MODEL_SIZE:-small}
@@ -46,8 +47,8 @@ services:
       WHISPER_NUM_WORKERS: ${WHISPER_NUM_WORKERS:-1}
       WHISPER_BEAM_SIZE: ${WHISPER_BEAM_SIZE:-5}
       TTS_RATE: ${TTS_RATE:-175}
-      ELEVENLABS_API_KEY: ${ELEVENLABS_API_KEY:}
-      ELEVENLABS_VOICE_ID: ${ELEVENLABS_VOICE_ID:}
+      ELEVENLABS_API_KEY: ${ELEVENLABS_API_KEY:-}
+      ELEVENLABS_VOICE_ID: ${ELEVENLABS_VOICE_ID:-}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
       DATABASE_URL: ${DATABASE_URL:-postgresql://sketchtect:sketchtect@postgres:5432/sketchtect}
     extra_hosts:
