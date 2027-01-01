@@ -99,16 +99,31 @@ async def handle_session_socket(
     report_store: ReportStore,
 ) -> None:
     if not _is_allowed_origin(websocket):
+        logger.warning(
+            "WS rejected (origin) for session %s: origin=%r allowed=%r",
+            session_id,
+            websocket.headers.get("origin"),
+            settings.cors_origins,
+        )
         await websocket.close(code=1008)
         return
 
     owner_id = await _authenticate_websocket(websocket)
     if owner_id is None:
+        logger.warning("WS rejected (unauthenticated) for session %s", session_id)
         await websocket.close(code=1008)
         return
 
     session_obj = orchestrator.sessions.get(session_id)
-    if session_obj is None or session_obj.owner_id != owner_id:
+    if session_obj is None:
+        try:
+            session_obj, _ = await orchestrator.resume_session(session_id, owner_id=owner_id)
+        except (LookupError, ValueError) as exc:
+            logger.warning("WS rejected (session) for session %s: %s", session_id, exc)
+            await websocket.close(code=1008)
+            return
+    elif session_obj.owner_id != owner_id:
+        logger.warning("WS rejected (owner mismatch) for session %s", session_id)
         await websocket.close(code=1008)
         return
 
@@ -185,7 +200,7 @@ async def handle_session_socket(
                 speaker_enabled = message.voice
                 session_state = orchestrator.sessions.get(session_id)
                 has_transcript = bool(session_state and session_state.transcript)
-                if not message.resume and not has_transcript:
+                if not has_transcript and (active_reply_task is None or active_reply_task.done()):
                     active_reply_task = asyncio.create_task(
                         _stream_interviewer_reply(
                             websocket, orchestrator, session_id, voice_registry, is_speaker_enabled

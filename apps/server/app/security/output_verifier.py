@@ -335,13 +335,22 @@ async def verify_interviewer_reply(
                 ModelMessage(role="candidate", content=verifier_input),
             ],
             temperature=0.0,
-            max_tokens=160,
+            max_tokens=600,
         )
         res = await provider.generate(options)
         if res.degraded:
             return VerifiedReply(display_text=clean_display, tts_text=clean_display, modified=(clean_display != draft_text))
 
-        verdict = _extract_json_object(res.text)
+        raw_verdict = (res.text or "").strip()
+        if not raw_verdict:
+            logger.warning("AI verifier returned empty output; falling back to Tier-1 sanitized reply")
+            return VerifiedReply(display_text=clean_display, tts_text=clean_display, modified=(clean_display != draft_text))
+
+        try:
+            verdict = _extract_json_object(raw_verdict)
+        except ValueError:
+            logger.warning("AI verifier returned non-JSON output; falling back to Tier-1 sanitized reply")
+            return VerifiedReply(display_text=clean_display, tts_text=clean_display, modified=(clean_display != draft_text))
         phase_satisfied = bool(verdict.get("phase_satisfied", False))
         if verdict.get("ok", True) is False:
             reason = str(verdict.get("reason", "policy_violation")).strip() or "policy_violation"
