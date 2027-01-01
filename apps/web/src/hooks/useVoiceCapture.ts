@@ -48,7 +48,13 @@ export function useVoiceCapture(callbacks: VoiceCaptureCallbacks) {
     if (isListeningRef.current || isStartingRef.current) return;
     isStartingRef.current = true;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
       const audioContext = new AudioContext();
       // The user may click stop while the permission prompt is open.
       // In that case, release the newly granted stream without starting
@@ -111,6 +117,8 @@ export function useVoiceCapture(callbacks: VoiceCaptureCallbacks) {
  */
 export function useVoicePlayback() {
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [isMuted, setIsMutedState] = useState(false);
+  const mutedRef = useRef(false);
   const queueRef = useRef<Blob[]>([]);
   const receivingRef = useRef(false);
   const isPlayingRef = useRef(false);
@@ -119,20 +127,28 @@ export function useVoicePlayback() {
   const currentUrlRef = useRef<string | null>(null);
 
   const speakFallback = useCallback(() => {
+    if (mutedRef.current) {
+      setIsSpeaking(false);
+      return;
+    }
     const text = fallbackTextRef.current.trim();
     if (!text || !("speechSynthesis" in window)) {
       setIsSpeaking(false);
       return;
     }
+    fallbackTextRef.current = "";
+    window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.rate = 1;
+    utterance.onstart = () => setIsSpeaking(true);
     utterance.onend = () => setIsSpeaking(false);
     utterance.onerror = () => setIsSpeaking(false);
+    setIsSpeaking(true);
     window.speechSynthesis.speak(utterance);
   }, []);
 
   const playNext = useCallback(() => {
-    if (isPlayingRef.current) return;
+    if (mutedRef.current || isPlayingRef.current) return;
     const next = queueRef.current.shift();
     if (!next) {
       // TTS can be unavailable on a local server (for example in a
@@ -161,13 +177,14 @@ export function useVoicePlayback() {
   }, [speakFallback]);
 
   const onAudioStart = useCallback((text: string) => {
+    if (mutedRef.current) return;
     receivingRef.current = true;
     fallbackTextRef.current = text;
     setIsSpeaking(true);
   }, []);
 
   const onAudioChunk = useCallback((data: ArrayBuffer) => {
-    if (!receivingRef.current) return;
+    if (mutedRef.current || !receivingRef.current) return;
     // Audio is independently playable WAV per sentence. Start as soon
     // as the first sentence is ready instead of waiting for the full reply.
     queueRef.current.push(new Blob([data], { type: "audio/wav" }));
@@ -176,11 +193,12 @@ export function useVoicePlayback() {
   }, [playNext]);
 
   const onAudioEnd = useCallback(() => {
+    if (mutedRef.current) return;
     receivingRef.current = false;
     playNext();
   }, [playNext]);
 
-  /** Immediately stops playback and drops anything queued or in flight, used for barge-in. */
+  /** Immediately stops playback and drops anything queued or in flight, used for barge-in or mute. */
   const interrupt = useCallback(() => {
     receivingRef.current = false;
     queueRef.current = [];
@@ -199,5 +217,11 @@ export function useVoicePlayback() {
     setIsSpeaking(false);
   }, []);
 
-  return { isSpeaking, onAudioStart, onAudioChunk, onAudioEnd, interrupt };
+  const setMuted = useCallback((muted: boolean) => {
+    mutedRef.current = muted;
+    setIsMutedState(muted);
+    if (muted) interrupt();
+  }, [interrupt]);
+
+  return { isSpeaking, isMuted, setMuted, onAudioStart, onAudioChunk, onAudioEnd, interrupt };
 }

@@ -1,0 +1,88 @@
+name: Deploy Sketchtect
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-sketchtect
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Build frontend dist
+        env:
+          VITE_API_BASE: https://sdi.certstack.dev/api
+        run: |
+          npm ci --legacy-peer-deps
+          npm run build --workspace=apps/web
+
+      - name: Upload backend and compose files
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.SKETCHTECT_SERVER_HOST }}
+          username: ${{ secrets.SKETCHTECT_SERVER_USER }}
+          port: ${{ secrets.SKETCHTECT_SERVER_PORT }}
+          key: ${{ secrets.SKETCHTECT_SSH_KEY }}
+          source: "apps/server,docker"
+          target: "/var/www/sketchtect"
+          rm: false
+          exclude: ".env,.encryption_key,.venv,__pycache__,.pytest_cache,*.pyc"
+
+      - name: Upload frontend dist bundle
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.SKETCHTECT_SERVER_HOST }}
+          username: ${{ secrets.SKETCHTECT_SERVER_USER }}
+          port: ${{ secrets.SKETCHTECT_SERVER_PORT }}
+          key: ${{ secrets.SKETCHTECT_SSH_KEY }}
+          source: "apps/web/dist/*"
+          strip_components: 3
+          target: "/var/www/sketchtect/apps/web/dist_next"
+          rm: true
+
+      - name: Publish dist and restart backend containers
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.SKETCHTECT_SERVER_HOST }}
+          username: ${{ secrets.SKETCHTECT_SERVER_USER }}
+          port: ${{ secrets.SKETCHTECT_SERVER_PORT }}
+          key: ${{ secrets.SKETCHTECT_SSH_KEY }}
+          script: |
+            set -e
+            cd /var/www/sketchtect
+
+            mkdir -p apps/web
+            rm -rf apps/web/dist.old
+            if [ -d apps/web/dist ]; then
+              mv apps/web/dist apps/web/dist.old
+            fi
+            mv apps/web/dist_next apps/web/dist
+            rm -rf apps/web/dist.old
+
+            chmod o+rx /var/www/sketchtect /var/www/sketchtect/apps /var/www/sketchtect/apps/web
+            chmod -R a+rX /var/www/sketchtect/apps/web/dist
+
+            if [ ! -f docker/.env ]; then
+              echo "Backend and frontend dist uploaded. Add /var/www/sketchtect/docker/.env, then re-run this workflow to start containers."
+              exit 0
+            fi
+
+            docker compose -f docker/docker-compose.yml --env-file docker/.env up -d --build postgres server
+            docker image prune -f

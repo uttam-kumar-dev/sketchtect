@@ -1,3 +1,5 @@
+name: sketchtect
+
 services:
   # ollama:
   #   image: ollama/ollama:latest
@@ -16,7 +18,7 @@ services:
       POSTGRES_PASSWORD: sketchtect
       POSTGRES_DB: sketchtect
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - db-data:/var/lib/postgresql
     restart: unless-stopped
@@ -27,8 +29,10 @@ services:
       dockerfile: Dockerfile
     container_name: sketchtect-server
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8001:8000"
     environment:
+      APP_ENV: ${APP_ENV:-development}
+      API_KEY_ENCRYPTION_SECRET: ${API_KEY_ENCRYPTION_SECRET:-}
       DEFAULT_MODEL_PROVIDER: ${DEFAULT_MODEL_PROVIDER:-ollama}
       # Option A (default): talk to Ollama running on your host machine.
       OLLAMA_BASE_URL: http://host.docker.internal:11434
@@ -69,7 +73,7 @@ services:
         VITE_API_BASE: ${VITE_API_BASE:-http://localhost:8000}
     container_name: sketchtect-web
     ports:
-      - "5173:80"
+      - "127.0.0.1:5173:80"
     depends_on:
       - server
     restart: unless-stopped

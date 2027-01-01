@@ -6,6 +6,16 @@ from typing import AsyncIterator, Literal, Optional
 
 Role = Literal["system", "interviewer", "candidate"]
 
+API_LIMIT_MESSAGE = "API limit reached. Retry after 24 hours."
+
+
+class ApiRateLimitError(RuntimeError):
+    """Raised when an upstream AI provider returns a rate-limit or quota error (HTTP 429)."""
+
+    def __init__(self, message: str = API_LIMIT_MESSAGE):
+        super().__init__(message)
+        self.message = message
+
 
 @dataclass
 class ModelMessage:

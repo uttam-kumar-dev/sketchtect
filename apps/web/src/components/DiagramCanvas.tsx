@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ReactFlow, {
   Background,
   BackgroundVariant,
+  ConnectionLineType,
+  ConnectionMode,
   Controls,
   Handle,
   MarkerType,
@@ -18,6 +20,7 @@ import ReactFlow, {
   type NodeProps,
 } from "reactflow";
 import "reactflow/dist/style.css";
+import { WireEdge, type WireRouteMode } from "./WireEdge";
 import type {
   ComponentType,
   DiagramEdge,
@@ -26,20 +29,20 @@ import type {
 } from "../../../../packages/diagram-schema/src/index";
 
 const COMPONENT_TYPES: { type: ComponentType; label: string; color: string }[] = [
-  { type: "client", label: "Client", color: "#8b98a5" },
-  { type: "load_balancer", label: "Load balancer", color: "#5b9dd9" },
-  { type: "api_gateway", label: "API gateway", color: "#5b9dd9" },
-  { type: "service", label: "Service", color: "#a487d9" },
-  { type: "database", label: "Database", color: "#5dcaa5" },
-  { type: "cache", label: "Cache", color: "#e0a458" },
-  { type: "queue", label: "Message queue", color: "#d97b5a" },
-  { type: "cdn", label: "CDN", color: "#d97ba0" },
-  { type: "storage", label: "Storage", color: "#8b98a5" },
-  { type: "custom", label: "Custom component", color: "#c2c8d0" },
+  { type: "client", label: "Client", color: "#4A4F4B" },
+  { type: "load_balancer", label: "Load balancer", color: "#255E80" },
+  { type: "api_gateway", label: "API gateway", color: "#1B4D4B" },
+  { type: "service", label: "Service", color: "#5A4587" },
+  { type: "database", label: "Database", color: "#1E6B47" },
+  { type: "cache", label: "Cache", color: "#9A6012" },
+  { type: "queue", label: "Message queue", color: "#9E3E26" },
+  { type: "cdn", label: "CDN", color: "#8C3460" },
+  { type: "storage", label: "Storage", color: "#4B5563" },
+  { type: "custom", label: "Custom component", color: "#6B706B" },
 ];
 
-const EDGE_COLOR = "#5b9dd9";
-const FREEHAND_COLOR = "#e0a458";
+const EDGE_COLOR = "#1B4D4B";
+const FREEHAND_COLOR = "#9A6012";
 
 function colorFor(type: ComponentType) {
   return COMPONENT_TYPES.find((c) => c.type === type)?.color ?? "#8b98a5";
@@ -88,6 +91,30 @@ function SchemaNode({ data, selected }: NodeProps<SchemaNodeData>) {
 }
 
 const nodeTypes = { schema: SchemaNode };
+const edgeTypes = { wire: WireEdge };
+
+function assignWireLanes(edges: Edge[]): Edge[] {
+  const bySource = new Map<string, Edge[]>();
+  edges.forEach((edge) => {
+    const bucket = bySource.get(edge.source) ?? [];
+    bucket.push(edge);
+    bySource.set(edge.source, bucket);
+  });
+
+  return edges.map((edge) => {
+    const bucket = bySource.get(edge.source) ?? [edge];
+    const laneIndex = bucket.findIndex((item) => item.id === edge.id);
+    return {
+      ...edge,
+      type: "wire",
+      data: {
+        ...(edge.data ?? {}),
+        laneIndex,
+        laneCount: bucket.length,
+      },
+    };
+  });
+}
 
 interface Point {
   x: number;
@@ -96,13 +123,66 @@ interface Point {
 
 interface DiagramCanvasProps {
   onChange: (payload: { nodes: DiagramNode[]; edges: DiagramEdge[] }) => void;
+  initialDiagram?: {
+    version: number;
+    nodes: DiagramNode[];
+    edges: DiagramEdge[];
+  } | null;
 }
 
-export function DiagramCanvas({ onChange }: DiagramCanvasProps) {
+export function DiagramCanvas({ onChange, initialDiagram }: DiagramCanvasProps) {
   const [nodes, setNodes, onNodesChange] = useNodesState<SchemaNodeData>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState([]);
   const idCounter = useRef(0);
+  const hydratedVersionRef = useRef<number | null>(null);
   const [componentQuery, setComponentQuery] = useState("");
+
+  useEffect(() => {
+    if (!initialDiagram || hydratedVersionRef.current === initialDiagram.version) return;
+    hydratedVersionRef.current = initialDiagram.version;
+
+    let maxId = idCounter.current;
+    const restoredNodes: Node<SchemaNodeData>[] = initialDiagram.nodes.map((n, idx) => {
+      const match = /(\d+)$/.exec(n.id);
+      if (match) maxId = Math.max(maxId, parseInt(match[1], 10));
+      return {
+        id: n.id,
+        type: "schema",
+        position: n.position ?? { x: (idx % 3) * 210, y: Math.floor(idx / 3) * 110 },
+        data: {
+          label: n.label,
+          type: n.type,
+          notes: n.notes,
+        },
+      };
+    });
+
+    const restoredEdges: Edge[] = assignWireLanes(
+      initialDiagram.edges.map((e) => {
+        const match = /(\d+)$/.exec(e.id);
+        if (match) maxId = Math.max(maxId, parseInt(match[1], 10));
+        const kind = e.kind ?? "sync";
+        return {
+          id: e.id,
+          source: e.source,
+          target: e.target,
+          type: "wire",
+          label: e.label,
+          data: { kind, route: "auto" as WireRouteMode },
+          style: {
+            stroke: EDGE_COLOR,
+            strokeWidth: 1.6,
+            strokeDasharray: kind === "async" ? "5 4" : undefined,
+          },
+          markerEnd: { type: MarkerType.ArrowClosed, color: EDGE_COLOR, width: 16, height: 16 },
+        };
+      }),
+    );
+
+    idCounter.current = maxId;
+    setNodes(restoredNodes);
+    setEdges(restoredEdges);
+  }, [initialDiagram, setNodes, setEdges]);
 
   const nodesRef = useRef(nodes);
   const edgesRef = useRef(edges);
@@ -166,41 +246,76 @@ export function DiagramCanvas({ onChange }: DiagramCanvasProps) {
   const handleConnect = useCallback(
     (connection: Connection) => {
       setEdges((eds) => {
-        const next = addEdge(
-          {
-            ...connection,
-            data: { kind: "sync" },
-            style: { stroke: EDGE_COLOR, strokeWidth: 1.5 },
-            markerEnd: { type: MarkerType.ArrowClosed, color: EDGE_COLOR, width: 18, height: 18 },
-          },
-          eds
+        const next = assignWireLanes(
+          addEdge(
+            {
+              ...connection,
+              type: "wire",
+              data: { kind: "sync", route: "auto" as WireRouteMode },
+              style: { stroke: EDGE_COLOR, strokeWidth: 1.6 },
+              markerEnd: { type: MarkerType.ArrowClosed, color: EDGE_COLOR, width: 16, height: 16 },
+            },
+            eds,
+          ),
         );
-        emitChange(nodes, next);
+        emitChange(nodesRef.current, next);
         return next;
       });
     },
-    [setEdges, nodes, emitChange]
+    [setEdges, emitChange]
   );
 
   const addNode = useCallback(
     (type: ComponentType, label: string, notes = "") => {
       idCounter.current += 1;
+      const NODE_WIDTH = 160;
+      const NODE_HEIGHT = 64;
+      const START_X = 56;
+      const START_Y = 56;
+      const COL_STEP = 212;
+      const ROW_STEP = 112;
+      const COLS = 4;
+      const PAD = 20;
+
+      const existing = nodesRef.current;
+      let chosenPos = { x: START_X, y: START_Y };
+      for (let slot = 0; slot < 80; slot++) {
+        const col = slot % COLS;
+        const row = Math.floor(slot / COLS);
+        const cx = START_X + col * COL_STEP;
+        const cy = START_Y + row * ROW_STEP;
+        const overlaps = existing.some((n) => {
+          const nw = typeof n.style?.width === "number" ? n.style.width : NODE_WIDTH;
+          const nh = typeof n.style?.height === "number" ? n.style.height : NODE_HEIGHT;
+          return (
+            cx < n.position.x + nw + PAD &&
+            cx + NODE_WIDTH + PAD > n.position.x &&
+            cy < n.position.y + nh + PAD &&
+            cy + NODE_HEIGHT + PAD > n.position.y
+          );
+        });
+        if (!overlaps) {
+          chosenPos = { x: cx, y: cy };
+          break;
+        }
+      }
+
       const newNode: Node = {
         id: `n${idCounter.current}-${Date.now()}`,
         type: "schema",
-        position: { x: 80 + (idCounter.current % 5) * 40, y: 60 + (idCounter.current % 5) * 60 },
+        position: chosenPos,
         // Explicit starting size so NodeResizer has something to grow
         // or shrink from right away, rather than an implicit auto size.
-        style: { width: 160, height: 64 },
+        style: { width: NODE_WIDTH, height: NODE_HEIGHT },
         data: { label, type, notes },
       };
       setNodes((nds) => {
         const next = [...nds, newNode];
-        emitChange(next, edges);
+        emitChange(next, edgesRef.current);
         return next;
       });
     },
-    [setNodes, edges, emitChange]
+    [setNodes, emitChange]
   );
 
   const updateSelectedNode = useCallback((patch: Partial<SchemaNodeData>) => {
@@ -213,17 +328,25 @@ export function DiagramCanvas({ onChange }: DiagramCanvasProps) {
     });
   }, [setNodes, emitChange]);
 
-  const updateSelectedEdge = useCallback((patch: { label?: string; kind?: EdgeKind }) => {
+  const updateSelectedEdge = useCallback((patch: { label?: string; kind?: EdgeKind; route?: WireRouteMode }) => {
     setEdges((current) => {
-      const next = current.map((edge) =>
-        edge.selected
-          ? {
-              ...edge,
-              label: patch.label ?? edge.label,
-              data: { ...edge.data, kind: patch.kind ?? (edge.data as { kind?: EdgeKind } | undefined)?.kind ?? "sync" },
-            }
-          : edge
-      );
+      const next = current.map((edge) => {
+        if (!edge.selected) return edge;
+        const kind = patch.kind ?? (edge.data as { kind?: EdgeKind } | undefined)?.kind ?? "sync";
+        const route = patch.route ?? (edge.data as { route?: WireRouteMode } | undefined)?.route ?? "auto";
+        return {
+          ...edge,
+          type: "wire",
+          label: patch.label ?? edge.label,
+          data: { ...edge.data, kind, route },
+          style: {
+            ...edge.style,
+            stroke: EDGE_COLOR,
+            strokeWidth: 1.6,
+            strokeDasharray: kind === "async" ? "5 4" : undefined,
+          },
+        };
+      });
       emitChange(nodesRef.current, next);
       return next;
     });
@@ -377,90 +500,147 @@ export function DiagramCanvas({ onChange }: DiagramCanvasProps) {
 
   return (
     <div className="canvas-panel">
-      <div className="component-tray">
-        <div className="component-search">
-          <input
-            value={componentQuery}
-            onChange={(event) => setComponentQuery(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key !== "Enter") return;
-              event.preventDefault();
-              if (filteredTrayItems.length === 1) {
-                const item = filteredTrayItems[0];
-                addNode(item.type, item.label);
-                setComponentQuery("");
-              } else addCustomComponent();
-            }}
-            placeholder="Search or add a component…"
-            aria-label="Search or add a diagram component"
-          />
-          {normalizedQuery && (
-            <button className="tray-button custom-add-button" onClick={addCustomComponent}>
-              + Add “{componentQuery.trim()}”
+      <div className="canvas-toolbar">
+        <div className="component-tray-group">
+          <div className="component-search">
+            <input
+              value={componentQuery}
+              onChange={(event) => setComponentQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter") return;
+                event.preventDefault();
+                if (filteredTrayItems.length === 1) {
+                  const item = filteredTrayItems[0];
+                  addNode(item.type, item.label);
+                  setComponentQuery("");
+                } else addCustomComponent();
+              }}
+              placeholder="Search or add component..."
+              aria-label="Search or add a diagram component"
+            />
+            {normalizedQuery && (
+              <button type="button" className="tray-button custom-add-button" onClick={addCustomComponent}>
+                + Add "{componentQuery.trim()}"
+              </button>
+            )}
+          </div>
+          {filteredTrayItems.map((item) => (
+            <button
+              key={item.type}
+              type="button"
+              className="tray-button"
+              onClick={() => addNode(item.type, item.label)}
+              title={`Add ${item.label}`}
+            >
+              <span className="tray-swatch" style={{ background: item.color }} />
+              {item.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="canvas-tools-group">
+          <span className="tray-divider" aria-hidden="true" />
+          <button
+            type="button"
+            className={`tray-button tray-tool ${drawMode === "draw" ? "active" : ""}`}
+            onClick={() => setDrawMode((d) => (d === "draw" ? "none" : "draw"))}
+            title={drawMode === "draw" ? "Switch back to arranging components" : "Sketch freehand notes or arrows on the canvas"}
+          >
+            <PencilIcon /> Draw
+          </button>
+          <button
+            type="button"
+            className={`tray-button tray-tool ${drawMode === "erase" ? "active" : ""}`}
+            onClick={() => setDrawMode((d) => (d === "erase" ? "none" : "erase"))}
+            title={drawMode === "erase" ? "Switch back to arranging components" : "Erase freehand notes"}
+          >
+            <EraserIcon /> Erase
+          </button>
+          {hasSelection && (
+            <button
+              type="button"
+              className="tray-button tray-tool danger"
+              onClick={deleteSelected}
+              title="Delete selected components or connections (Backspace / Delete)"
+            >
+              <TrashIcon /> Delete
+            </button>
+          )}
+          {hasStrokes && (
+            <button type="button" className="tray-button tray-tool" onClick={clearDrawing} title="Clear the freehand sketch">
+              Clear sketch
             </button>
           )}
         </div>
-        {filteredTrayItems.map((item) => (
-          <button
-            key={item.type}
-            className="tray-button"
-            onClick={() => addNode(item.type, item.label)}
-            title={`Add ${item.label}`}
-          >
-            <span className="tray-swatch" style={{ background: item.color }} />
-            {item.label}
-          </button>
-        ))}
-        {selectedNode && (
-          <div className="diagram-inspector">
-            <input value={selectedNode.data.label} onChange={(event) => updateSelectedNode({ label: event.target.value })} aria-label="Component name" placeholder="Component name" />
-            <select value={selectedNode.data.type} onChange={(event) => updateSelectedNode({ type: event.target.value as ComponentType })} aria-label="Component type">
-              {trayItems.map((item) => <option key={item.type} value={item.type}>{item.label}</option>)}
-            </select>
-            <input value={selectedNode.data.notes ?? ""} onChange={(event) => updateSelectedNode({ notes: event.target.value })} aria-label="Component description" placeholder="Description / responsibility" />
-          </div>
-        )}
-        {selectedEdge && (
-          <div className="diagram-inspector edge-inspector">
-            <select value={((selectedEdge.data as { kind?: EdgeKind } | undefined)?.kind ?? "sync")} onChange={(event) => updateSelectedEdge({ kind: event.target.value as EdgeKind })} aria-label="Connection type">
-              <option value="sync">Synchronous request</option>
-              <option value="async">Asynchronous event</option>
-              <option value="data_flow">Data flow</option>
-            </select>
-            <input value={(selectedEdge.label as string | undefined) ?? ""} onChange={(event) => updateSelectedEdge({ label: event.target.value })} aria-label="Connection description" placeholder="Flow label, e.g. notification.created" />
-          </div>
-        )}
-        <span className="tray-divider" />
-        <button
-          className={`tray-button tray-tool ${drawMode === "draw" ? "active" : ""}`}
-          onClick={() => setDrawMode((d) => (d === "draw" ? "none" : "draw"))}
-          title={drawMode === "draw" ? "Switch back to arranging components" : "Sketch freehand notes or arrows on the canvas"}
-        >
-          <PencilIcon /> Draw
-        </button>
-        <button
-          className={`tray-button tray-tool ${drawMode === "erase" ? "active" : ""}`}
-          onClick={() => setDrawMode((d) => (d === "erase" ? "none" : "erase"))}
-          title={drawMode === "erase" ? "Switch back to arranging components" : "Erase freehand notes"}
-        >
-          <EraserIcon /> Erase
-        </button>
-        {hasSelection && (
-          <button
-            className="tray-button tray-tool"
-            onClick={deleteSelected}
-            title="Delete selected components or connections (Backspace / Delete)"
-            style={{ color: "var(--accent-danger)", borderColor: "var(--accent-danger)" }}
-          >
-            <TrashIcon /> Delete
-          </button>
-        )}
-        {hasStrokes && (
-          <button className="tray-button tray-tool" onClick={clearDrawing} title="Clear the freehand sketch">
-            Clear sketch
-          </button>
-        )}
       </div>
+
+      {(selectedNode || selectedEdge) && (
+        <div className="canvas-inspector-bar">
+          {selectedNode && (
+            <div className="diagram-inspector">
+              <span className="inspector-badge">Node</span>
+              <input
+                value={selectedNode.data.label}
+                onChange={(event) => updateSelectedNode({ label: event.target.value })}
+                aria-label="Component name"
+                placeholder="Component name"
+              />
+              <select
+                value={selectedNode.data.type}
+                onChange={(event) => updateSelectedNode({ type: event.target.value as ComponentType })}
+                aria-label="Component type"
+              >
+                {trayItems.map((item) => (
+                  <option key={item.type} value={item.type}>
+                    {item.label}
+                  </option>
+                ))}
+              </select>
+              <input
+                className="inspector-notes"
+                value={selectedNode.data.notes ?? ""}
+                onChange={(event) => updateSelectedNode({ notes: event.target.value })}
+                aria-label="Component description"
+                placeholder="Responsibility / notes..."
+              />
+            </div>
+          )}
+          {selectedEdge && (
+            <div className="diagram-inspector edge-inspector">
+              <span className="inspector-badge">Connection</span>
+              <select
+                value={(selectedEdge.data as { kind?: EdgeKind } | undefined)?.kind ?? "sync"}
+                onChange={(event) => updateSelectedEdge({ kind: event.target.value as EdgeKind })}
+                aria-label="Connection type"
+              >
+                <option value="sync">Synchronous request</option>
+                <option value="async">Asynchronous event</option>
+                <option value="data_flow">Data flow</option>
+              </select>
+              <select
+                value={(selectedEdge.data as { route?: WireRouteMode } | undefined)?.route ?? "auto"}
+                onChange={(event) => updateSelectedEdge({ route: event.target.value as WireRouteMode })}
+                aria-label="Wire route"
+                title="Route wire around nodes"
+              >
+                <option value="auto">Auto wire</option>
+                <option value="top">Route top</option>
+                <option value="bottom">Route bottom</option>
+                <option value="left">Route left</option>
+                <option value="right">Route right</option>
+              </select>
+              <input
+                className="inspector-notes"
+                value={(selectedEdge.label as string | undefined) ?? ""}
+                onChange={(event) => updateSelectedEdge({ label: event.target.value })}
+                aria-label="Connection description"
+                placeholder="Flow label, e.g. notification.created"
+              />
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="canvas-flow">
         <ReactFlow
           nodes={nodes}
@@ -469,17 +649,21 @@ export function DiagramCanvas({ onChange }: DiagramCanvasProps) {
           onEdgesChange={handleEdgesChange}
           onConnect={handleConnect}
           nodeTypes={nodeTypes}
+          edgeTypes={edgeTypes}
+          connectionMode={ConnectionMode.Loose}
+          connectionLineType={ConnectionLineType.SmoothStep}
           fitView
           panOnDrag={drawMode === "none"}
           zoomOnScroll={drawMode === "none"}
           nodesDraggable={drawMode === "none"}
           defaultEdgeOptions={{
-            style: { stroke: EDGE_COLOR, strokeWidth: 1.5 },
-            markerEnd: { type: MarkerType.ArrowClosed, color: EDGE_COLOR, width: 18, height: 18 },
+            type: "wire",
+            style: { stroke: EDGE_COLOR, strokeWidth: 1.6 },
+            markerEnd: { type: MarkerType.ArrowClosed, color: EDGE_COLOR, width: 16, height: 16 },
           }}
           proOptions={{ hideAttribution: true }}
         >
-          <Background variant={BackgroundVariant.Dots} gap={18} size={1} color="#263039" />
+          <Background variant={BackgroundVariant.Dots} gap={20} size={1.1} color="#ccc8bc" />
           <Controls showInteractive={false} />
         </ReactFlow>
 

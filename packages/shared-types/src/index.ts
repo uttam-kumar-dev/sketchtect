@@ -59,6 +59,8 @@ export interface InterviewSession {
  * raw binary WebSocket frames between voice_turn_start and voice_turn_end.
  */
 export type ClientToServerMessage =
+  | { type: "session_ready"; voice: boolean; resume?: boolean }
+  | { type: "set_speaker"; enabled: boolean }
   | { type: "chat_message"; text: string }
   | { type: "diagram_snapshot"; snapshot_json: string }
   | { type: "voice_turn_start"; sample_rate: number }
@@ -92,9 +94,10 @@ export type ServerToClientMessage =
   | { type: "phase_changed"; phase: InterviewPhase }
   | { type: "report_ready"; report_id: string }
   | { type: "code_challenge"; prompt: string; language: string; challenge_index: number; starter_code: string }
-  | { type: "error"; message: string }
+  | { type: "error"; message: string; code?: string | null }
   | { type: "voice_transcript_partial"; text: string; language?: string | null; language_probability?: number | null }
   | { type: "voice_transcript_final"; text: string; language?: string | null; language_probability?: number | null }
   | { type: "interviewer_audio_start"; mime_type: string; text: string }
   | { type: "interviewer_audio_end" }
-  | { type: "reply_interrupted" };
+  | { type: "reply_interrupted" }
+  | { type: "reply_replace"; text: string };

@@ -21,19 +21,19 @@ export function CodeEditor({
 
   useEffect(() => {
     if (monaco) {
-      monaco.editor.defineTheme("sketchtect-dark", {
-        base: "vs-dark",
+      monaco.editor.defineTheme("sketchtect-light", {
+        base: "vs",
         inherit: true,
         rules: [],
         colors: {
-          "editor.background": "#151b21",
-          "editor.lineHighlightBackground": "#1c242c",
-          "editorLineNumber.foreground": "#56636e",
-          "editorIndentGuide.background": "#263039",
-          "editor.selectionBackground": "#2f4a5e",
+          "editor.background": "#faf9f6",
+          "editor.lineHighlightBackground": "#efede7",
+          "editorLineNumber.foreground": "#878c87",
+          "editorIndentGuide.background": "#dddad0",
+          "editor.selectionBackground": "#cfe0de",
         },
       });
-      monaco.editor.setTheme("sketchtect-dark");
+      monaco.editor.setTheme("sketchtect-light");
     }
   }, [monaco]);
 
@@ -45,42 +45,39 @@ export function CodeEditor({
 
   return (
     <div className="code-editor-overlay">
-      <div className="code-editor-panel">
+      <div className="code-editor-modal">
         <div className="code-editor-header">
-          <div className="code-editor-brand">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <polyline points="16 18 22 12 16 6" />
-              <polyline points="8 6 2 12 8 18" />
-            </svg>
-            LLD Challenge
+          <div>
+            <h3>LLD Code Challenge</h3>
+            <p>{prompt}</p>
           </div>
-          <div className="code-editor-actions">
-            <button className="secondary-button small" onClick={onCancel}>
+          <div className="footer-actions">
+            <button type="button" className="btn-secondary-sm" onClick={onCancel}>
               Cancel
             </button>
-            <button className="primary-button small" onClick={handleSubmit}>
+            <button type="button" className="btn-primary" onClick={handleSubmit}>
               Submit code
             </button>
           </div>
         </div>
-        
-        <div className="code-editor-prompt">
-          <div className="prompt-label">Interviewer request:</div>
-          <div className="prompt-text">{prompt}</div>
+
+        <div className="code-editor-toolbar">
+          <span className="inspector-badge">{language}</span>
+          <span className="footer-hint">Reviewable implementation snippet</span>
         </div>
-        
-        <div className="code-editor-workspace">
+
+        <div className="code-editor-body">
           <Editor
-            height="100%"
+            height="360px"
             language={language.toLowerCase()}
-            theme="sketchtect-dark"
+            theme="sketchtect-light"
             value={code}
             onChange={(val) => setCode(val ?? "")}
             options={{
               minimap: { enabled: false },
               fontSize: 13,
-              fontFamily: "'JetBrains Mono', monospace",
-              padding: { top: 16 },
+              fontFamily: "'IBM Plex Mono', monospace",
+              padding: { top: 14 },
               scrollBeyondLastLine: false,
               wordWrap: "on",
               renderLineHighlight: "all",

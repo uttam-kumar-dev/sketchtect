@@ -1,4 +1,5 @@
 .env
+.encryption_key
 node_modules
 dist
 .venv

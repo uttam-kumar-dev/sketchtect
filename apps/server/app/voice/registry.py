@@ -22,6 +22,7 @@ class VoiceRegistry:
         self._tts_providers: dict[str, TtsProvider] = {}
         self._default_stt_id = settings.default_stt_provider
         self._default_tts_id = settings.default_tts_provider
+        self._groq_tts_voice = settings.groq_tts_voice
 
         local_stt = LocalWhisperStt(
             model_size=settings.whisper_model_size,
@@ -52,12 +53,16 @@ class VoiceRegistry:
             )
             self._tts_providers[elevenlabs_tts.id] = elevenlabs_tts
 
-    def get_stt(self, provider_id: str | None = None) -> SttProvider:
+    def get_stt(self, provider_id: str | None = None, groq_api_key: str | None = None) -> SttProvider:
         chosen = provider_id or self._default_stt_id
+        if chosen == "groq_whisper" and groq_api_key:
+            return GroqWhisperStt(api_key=groq_api_key)
         return self._stt_providers.get(chosen, self._stt_providers["local_whisper"])
 
-    def get_tts(self, provider_id: str | None = None) -> TtsProvider:
+    def get_tts(self, provider_id: str | None = None, groq_api_key: str | None = None) -> TtsProvider:
         chosen = provider_id or self._default_tts_id
+        if chosen == "groq_orpheus" and groq_api_key:
+            return GroqOrpheusTts(api_key=groq_api_key, voice=self._groq_tts_voice)
         return self._tts_providers.get(chosen, self._tts_providers["local_pyttsx3"])
 
     def list_stt(self) -> list[SttProvider]:

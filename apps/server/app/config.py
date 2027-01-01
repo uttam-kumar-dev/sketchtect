@@ -38,10 +38,19 @@ class Settings:
     elevenlabs_api_key: str = os.getenv("ELEVENLABS_API_KEY", "")
     elevenlabs_voice_id: str = os.getenv("ELEVENLABS_VOICE_ID", "21m00Tcm4TlvDq8ikWAM")
 
+    app_env: str = os.getenv("APP_ENV", "development").strip().lower()
     cors_origins: list[str] = None
+
+    @property
+    def is_production(self) -> bool:
+        return self.app_env == "production"
+
     def __post_init__(self):
         raw = os.getenv("CORS_ORIGINS", "http://localhost:5173")
-        self.cors_origins = [origin.strip() for origin in raw.split(",")]
+        origins = [origin.strip() for origin in raw.split(",") if origin.strip()]
+        if "*" in origins:
+            raise ValueError("CORS_ORIGINS must not contain '*' when credentials are enabled.")
+        self.cors_origins = origins
 
 
 settings = Settings()

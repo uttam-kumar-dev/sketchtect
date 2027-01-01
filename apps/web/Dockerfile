@@ -21,7 +21,7 @@ WORKDIR /repo
 COPY apps/web/package.json apps/web/package.json
 COPY packages packages
 WORKDIR /repo/apps/web
-RUN npm install
+RUN npm install --legacy-peer-deps
 
 WORKDIR /repo
 COPY apps/web apps/web

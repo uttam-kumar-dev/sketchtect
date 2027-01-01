@@ -93,18 +93,22 @@ class DiagramEvent(BaseModel):
 
 def snapshot_to_prompt(snapshot: DiagramSnapshot) -> str:
     """
-    Renders a snapshot down to a compact text block for the model prompt.
+    Renders a snapshot down to a compact sanitized text block for the model prompt.
     Kept intentionally terse, since this gets sent on every model call.
     """
+    def _clean(value: str, limit: int = 120) -> str:
+        return value.replace("<", "").replace(">", "").replace("\r", " ").replace("\n", " ").strip()[:limit]
+
     node_lines = [
-        f'- [{n.id}] {n.type.value}: "{n.label}"' + (f" (notes: {n.notes})" if n.notes else "")
+        f'- [{_clean(n.id, 60)}] {n.type.value}: "{_clean(n.label)}"'
+        + (f" (notes: {_clean(n.notes, 300)})" if n.notes else "")
         for n in snapshot.nodes
     ]
     edge_lines = []
     for e in snapshot.edges:
         arrow = "-->>" if e.kind == EdgeKind.async_ else "-->"
-        label = f" ({e.label})" if e.label else ""
-        edge_lines.append(f"- {e.source} {arrow} {e.target}{label}")
+        label = f" ({_clean(e.label)})" if e.label else ""
+        edge_lines.append(f"- {_clean(e.source, 60)} {arrow} {_clean(e.target, 60)}{label}")
 
     lines = [f"Diagram version {snapshot.version}, {len(snapshot.nodes)} components:"]
     lines.extend(node_lines)

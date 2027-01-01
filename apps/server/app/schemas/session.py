@@ -109,8 +109,21 @@ class CandidateProfileIn(BaseModel):
     profile: CandidateProfile
 
 
+class SessionReadyIn(BaseModel):
+    """Sent by the client immediately after the socket opens to declare voice preference."""
+    type: Literal["session_ready"] = "session_ready"
+    voice: bool = False
+    resume: bool = False
+
+
+class SetSpeakerIn(BaseModel):
+    """Independently enables or mutes interviewer TTS playback without affecting mic state."""
+    type: Literal["set_speaker"] = "set_speaker"
+    enabled: bool
+
+
 ClientToServerMessage = Union[
-    ChatMessageIn, DiagramSnapshotIn, VoiceTurnStartIn, VoiceTurnEndIn, InterruptIn, EndSessionIn, CodeSubmissionIn, CandidateProfileIn
+    ChatMessageIn, DiagramSnapshotIn, VoiceTurnStartIn, VoiceTurnEndIn, InterruptIn, EndSessionIn, CodeSubmissionIn, CandidateProfileIn, SessionReadyIn, SetSpeakerIn
 ]
 
 
@@ -146,6 +159,7 @@ class CodeChallengeOut(BaseModel):
 class ErrorOut(BaseModel):
     type: Literal["error"] = "error"
     message: str
+    code: Optional[str] = None
 
 
 class VoiceCaptionOut(BaseModel):
@@ -174,6 +188,12 @@ class ReplyInterruptedOut(BaseModel):
     type: Literal["reply_interrupted"] = "reply_interrupted"
 
 
+class ReplyReplaceOut(BaseModel):
+    """Replaces the most recent streamed interviewer message when async verification rewrites it."""
+    type: Literal["reply_replace"] = "reply_replace"
+    text: str
+
+
 ServerToClientMessage = Union[
     InterviewerMessageOut,
     InterviewerMessageChunkOut,
@@ -185,6 +205,7 @@ ServerToClientMessage = Union[
     InterviewerAudioStartOut,
     InterviewerAudioEndOut,
     ReplyInterruptedOut,
+    ReplyReplaceOut,
 ]
 
 
@@ -200,6 +221,8 @@ def parse_client_message(raw: dict) -> ClientToServerMessage:
         "end_session": EndSessionIn,
         "code_submission": CodeSubmissionIn,
         "candidate_profile": CandidateProfileIn,
+        "session_ready": SessionReadyIn,
+        "set_speaker": SetSpeakerIn,
     }
     model = mapping.get(msg_type)
     if model is None:

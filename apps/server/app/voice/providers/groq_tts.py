@@ -22,6 +22,8 @@ from typing import AsyncIterator
 
 import httpx
 
+from app.models.base_provider import API_LIMIT_MESSAGE, ApiRateLimitError
+from app.models.providers.groq_provider import get_shared_groq_client
 from app.voice.base_tts import TtsProvider
 
 logger = logging.getLogger("sketchtect.voice.tts")
@@ -90,27 +92,59 @@ class GroqOrpheusTts(TtsProvider):
         res.raise_for_status()
         return res.content
 
+    async def synthesize_single(self, text: str) -> list[bytes]:
+        """Synthesize a sentence/phrase (splitting safely if longer than Orpheus limit)."""
+        if not text or not text.strip():
+            return []
+        audio_parts: list[bytes] = []
+        client = get_shared_groq_client()
+        for chunk in _split_by_limit(text.strip(), _CHUNK_LIMIT):
+            try:
+                audio = await self._synthesize_chunk(client, chunk)
+                if audio:
+                    audio_parts.append(audio)
+            except httpx.HTTPStatusError as e:
+                if e.response.status_code == 429:
+                    logger.warning("Groq Orpheus TTS rate limit reached")
+                    raise ApiRateLimitError(API_LIMIT_MESSAGE) from e
+                logger.error(
+                    "Groq Orpheus TTS HTTP %s for chunk %r: %s",
+                    e.response.status_code,
+                    chunk[:40],
+                    e.response.text,
+                )
+            except ApiRateLimitError:
+                raise
+            except Exception:
+                logger.exception("Groq Orpheus TTS unexpected error for chunk %r", chunk[:40])
+        return audio_parts
+
     async def synthesize_stream(self, text: str) -> AsyncIterator[bytes]:
         if not text.strip():
             return
         chunks = _split_by_limit(text.strip(), _CHUNK_LIMIT)
-        async with httpx.AsyncClient() as client:
-            for chunk in chunks:
-                try:
-                    audio = await self._synthesize_chunk(client, chunk)
-                    if audio:
-                        yield audio
-                except httpx.HTTPStatusError as e:
-                    logger.error(
-                        "Groq Orpheus TTS HTTP %s for chunk %r: %s",
-                        e.response.status_code,
-                        chunk[:40],
-                        e.response.text,
-                    )
-                    continue
-                except Exception:
-                    logger.exception("Groq Orpheus TTS unexpected error for chunk %r", chunk[:40])
-                    continue
+        client = get_shared_groq_client()
+        for chunk in chunks:
+            try:
+                audio = await self._synthesize_chunk(client, chunk)
+                if audio:
+                    yield audio
+            except httpx.HTTPStatusError as e:
+                if e.response.status_code == 429:
+                    logger.warning("Groq Orpheus TTS rate limit reached")
+                    raise ApiRateLimitError(API_LIMIT_MESSAGE) from e
+                logger.error(
+                    "Groq Orpheus TTS HTTP %s for chunk %r: %s",
+                    e.response.status_code,
+                    chunk[:40],
+                    e.response.text,
+                )
+                continue
+            except ApiRateLimitError:
+                raise
+            except Exception:
+                logger.exception("Groq Orpheus TTS unexpected error for chunk %r", chunk[:40])
+                continue
 
     async def health_check(self) -> bool:
         return bool(self.api_key)

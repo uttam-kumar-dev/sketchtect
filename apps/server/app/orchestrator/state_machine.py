@@ -38,5 +38,11 @@ class SessionStateMachine:
             self.history.append((self.phase, self.phase_started_at))
         return self.phase
 
+    def set_phase(self, phase: InterviewPhase) -> None:
+        if phase in PHASE_ORDER:
+            self._index = PHASE_ORDER.index(phase)
+            self.phase_started_at = time.time()
+            self.history = [(self.phase, self.phase_started_at)]
+
     def time_in_current_phase_seconds(self) -> float:
         return time.time() - self.phase_started_at

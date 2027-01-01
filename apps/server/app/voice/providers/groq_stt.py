@@ -13,6 +13,8 @@ import struct
 
 import httpx
 
+from app.models.base_provider import API_LIMIT_MESSAGE, ApiRateLimitError
+from app.models.providers.groq_provider import get_shared_groq_client
 from app.voice.base_stt import SttProvider, TranscriptResult
 
 FALLBACK_MESSAGE = ""
@@ -58,16 +60,22 @@ class GroqWhisperStt(SttProvider):
             return TranscriptResult(text="")
         wav_bytes = _pcm16_to_wav_bytes(audio_bytes, sample_rate)
         try:
-            async with httpx.AsyncClient(timeout=30) as client:
-                res = await client.post(
-                    f"{self.base_url}/audio/transcriptions",
-                    headers={"Authorization": f"Bearer {self.api_key}"},
-                    files={"file": ("audio.wav", io.BytesIO(wav_bytes), "audio/wav")},
-                    data={"model": self.model, "language": "en"},
-                )
-                res.raise_for_status()
-                data = res.json()
-                return TranscriptResult(text=data.get("text", "").strip())
+            client = get_shared_groq_client()
+            res = await client.post(
+                f"{self.base_url}/audio/transcriptions",
+                headers={"Authorization": f"Bearer {self.api_key}"},
+                files={"file": ("audio.wav", io.BytesIO(wav_bytes), "audio/wav")},
+                data={"model": self.model, "language": "en"},
+            )
+            res.raise_for_status()
+            data = res.json()
+            return TranscriptResult(text=data.get("text", "").strip())
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code == 429:
+                raise ApiRateLimitError(API_LIMIT_MESSAGE) from exc
+            return TranscriptResult(text=FALLBACK_MESSAGE, degraded=True)
+        except ApiRateLimitError:
+            raise
         except Exception:
             return TranscriptResult(text=FALLBACK_MESSAGE, degraded=True)
 

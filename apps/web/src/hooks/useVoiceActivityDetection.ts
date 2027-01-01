@@ -10,6 +10,9 @@ const TARGET_SAMPLE_RATE = 16000;
 // are the only contract that matters.
 const MIN_SPEECH_RMS_THRESHOLD = 0.018;
 const MAX_SPEECH_RMS_THRESHOLD = 0.06;
+// After AI/system TTS stops speaking, ignore microphone energy briefly so
+// speaker reverb or acoustic tail cannot re-trigger a self-listening loop.
+const POST_SPEECH_COOLDOWN_MS = 900;
 // Consecutive above-threshold frames (~11ms each at 4096/48kHz) required
 // before a turn is declared. 11 frames ≈ 120ms, enough to reject fan/AC noise.
 const ONSET_CONFIRMATION_FRAMES = 11;
@@ -63,6 +66,7 @@ export function useVoiceActivityDetection(callbacks: VadCallbacks) {
   const processorRef = useRef<ScriptProcessorNode | null>(null);
 
   const isAiSpeakingRef = useRef(false);
+  const aiStoppedAtRef = useRef(0);
   const inSpeechRef = useRef(false);
   const lastSpeechAtRef = useRef(0);
   const speechStartedAtRef = useRef(0);
@@ -70,19 +74,47 @@ export function useVoiceActivityDetection(callbacks: VadCallbacks) {
   const onsetFramesRef = useRef(0);
 
   const setAiSpeaking = useCallback((speaking: boolean) => {
+    if (speaking && !isAiSpeakingRef.current) {
+      // Discard any partial turn captured right as playback started so the
+      // interviewer's own voice is never flushed as a candidate message.
+      inSpeechRef.current = false;
+      onsetFramesRef.current = 0;
+      setIsSpeaking(false);
+    } else if (!speaking && isAiSpeakingRef.current) {
+      aiStoppedAtRef.current = performance.now();
+    }
     isAiSpeakingRef.current = speaking;
   }, []);
 
   const start = useCallback(async () => {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+      },
+    });
     const audioContext = new AudioContext();
     const source = audioContext.createMediaStreamSource(stream);
     const processor = audioContext.createScriptProcessor(4096, 1, 1);
 
     processor.onaudioprocess = (event) => {
+      const now = performance.now();
+      // Ignore microphone input while AI or browser fallback TTS is speaking
+      // and during a short post-speech cooldown to prevent echo loops.
+      const inCooldown =
+        aiStoppedAtRef.current > 0 && now - aiStoppedAtRef.current < POST_SPEECH_COOLDOWN_MS;
+      if (isAiSpeakingRef.current || inCooldown) {
+        onsetFramesRef.current = 0;
+        if (inSpeechRef.current) {
+          inSpeechRef.current = false;
+          setIsSpeaking(false);
+        }
+        return;
+      }
+
       const input = event.inputBuffer.getChannelData(0);
       const energy = rmsOf(input);
-      const now = performance.now();
       const pcm16 = downsampleToPcm16(input, audioContext.sampleRate);
       // Learn the room's background level only while not in a candidate
       // turn. This makes quiet microphones more sensitive without making
@@ -102,10 +134,6 @@ export function useVoiceActivityDetection(callbacks: VadCallbacks) {
         if (!inSpeechRef.current && onsetFramesRef.current >= ONSET_CONFIRMATION_FRAMES) {
           inSpeechRef.current = true;
           speechStartedAtRef.current = now;
-
-          if (isAiSpeakingRef.current) {
-            callbacks.onBargeIn();
-          }
           callbacks.onTurnStart(TARGET_SAMPLE_RATE);
           setIsSpeaking(true);
         }

@@ -28,7 +28,10 @@ class ReportStore:
         return self._reports.get(session_id)
 
     async def get_or_generate(
-        self, session: InterviewSessionState, registry: ProviderRegistry
+        self,
+        session: InterviewSessionState,
+        registry: ProviderRegistry,
+        groq_api_key: str | None = None,
     ) -> InterviewReport:
         # Check in-memory cache first
         cached = self._reports.get(session.session_id)
@@ -44,7 +47,9 @@ class ReportStore:
 
         # Generate fresh report
         metrics = compute_metrics(session)
-        overall_score, categories, summary, improvement_notes, degraded = await score_session(session, registry)
+        overall_score, categories, summary, improvement_notes, degraded = await score_session(
+            session, registry, groq_api_key=groq_api_key
+        )
 
         submissions = await repo.get_code_submissions(session.session_id)
         report = InterviewReport(

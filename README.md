@@ -1,63 +1,154 @@
 # Sketchtect
 
-Sketchtect is an open source platform for practising system design interviews with an AI interviewer. You talk to the AI, draw your architecture on a live diagram canvas, and get a scored report when the session ends.
+**Live Demo:** [sdi.certstack.dev](https://sdi.certstack.dev) (SDI: System Design Interview)
 
-Most interview prep tools are either a static resource (articles, videos) or a human mock interview you have to schedule. Sketchtect lets you practise end-to-end, on demand, without needing a partner or an internet-connected AI API. Local models via Ollama work out of the box. Hosted models like Groq are optional if you want lower latency.
+Sketchtect is an open source system design interview workbench with an AI interviewer, live architecture diagramming canvas, voice/text interaction, and post-session evaluation scorecards.
 
-## Features
+Candidates can create an account, import a resume (or fill the dossier manually), receive an automatically tailored problem brief, collaborate with the AI interviewer via chat or voice while wiring architecture diagrams, resume incomplete sessions anytime, and review full transcripts with rendered diagram snapshots.
 
-- **Chat and voice** in the same session. Push to talk or let the voice activity detector handle turn-taking automatically.
-- **Live diagram canvas** built on React Flow. The AI can see your diagram and ask questions about it.
-- **Barge-in support.** Start talking while the AI is still responding and it stops immediately.
-- **Scored report** at the end of every session. Requirements gathering, high level design, deep dive quality, tradeoff reasoning, and communication clarity are each scored. Thinking time and diagram edit count are tracked without a model call.
-- **Local first.** No API key required to run. Ollama is the default provider.
-- **Pluggable providers.** Swap in Groq for LLM and transcription, ElevenLabs for TTS. Each is a single env var away.
+## Screenshots
+
+### Candidate Intake & Resume Import
+![Candidate Intake & Resume Import](docs/screenshots/candidate-intake.png)
+
+### Pre-Interview Briefing
+![Pre-Interview Briefing](docs/screenshots/interview-briefing.png)
+
+### Session History
+![Session History](docs/screenshots/session-history.png)
+
+### Session Replay with Architecture Snapshot
+![Session Replay with Architecture Snapshot](docs/screenshots/session-replay.png)
+
+## Key Features
+
+- **Accounts & DB-backed profiles:** Instant email/password signup and login (no email verification required) using salted `scrypt` password hashing and revocable SHA-256 hashed `HttpOnly` session cookies. Candidate dossiers persist in PostgreSQL or MySQL/MariaDB instead of `localStorage`.
+- **Resume import & optical scanner preview:** Upload `.pdf`, `.docx`, `.txt`, or `.md` resumes (up to 5 MB) with live browser preview and scanning overlay. Screen-checked for prompt injection and content sufficiency before AI extraction, with full manual editing before saving.
+- **Automated unique problem assignment:** Automatically generates role- and experience-calibrated system design prompts from varied domain angles, avoiding repeating recent questions.
+- **Low-latency streaming chat & voice:**
+  - Token-by-token text streaming over WebSocket with persistent keep-alive HTTP pooling.
+  - Independent **speaker mute/unmute** control separated from microphone controls (Push-to-Talk and Hands-Free VAD with echo cancellation and rate-limit loop protection).
+  - Sentence-pipelined TTS synthesis with Groq Orpheus and Groq Whisper STT.
+  - Clear frontend rate-limit handling (`API limit reached. Retry after 24 hours.`).
+- **Context management & objective-gated phases:** Bounded sliding-window prompt context with background rolling `<interview_memory>` summaries and recency focus anchors (without ever deleting saved chat transcripts, diagrams, or code from history). Phases advance when exit criteria are satisfied.
+- **Live architecture canvas & circuit wiring:** Built on React Flow with collision-free grid node placement, custom orthogonal `WireEdge` routing (auto obstacle avoidance, parallel lane spreading, and manual top/bottom/left/right bus routes), freehand annotation canvas, and full read-only diagram rendering in **Session Replay**.
+- **Bring Your Own API Key (BYOK):** Users can save, edit, or delete a personal Groq API key stored encrypted at rest (Fernet AES-128-CBC + HMAC-SHA256) with automatic fallback to the system key and post-interview rotation reminders.
+- **Layered security:**
+  - Prompt-injection and jailbreak guard (`prompt_guard.py`) with normalization, Base64/leetspeak decoding, heuristics, and an in-memory `numpy` embedding similarity index across profile, resume, prompt, chat, voice, diagram, and code inputs.
+  - Streaming tag sanitizer (`StreamingSanitizer`) and Tier-2 AI output verifier (`output_verifier.py`) with `reply_replace` rollback.
+  - Per-user ownership isolation (`owner_id`) across sessions, history, reports, exports, resume, API keys, and WebSockets.
+  - WebSocket origin validation, payload/voice buffer caps, sliding-window rate limits, and security response headers.
+- **Evaluations & Session History:** Scored rubric report, Markdown export, telemetry (thinking times, phase durations, diagram edits), searchable archive table, one-click **Resume** for incomplete sessions, and full **Session Replay**.
+
+## Tech Stack
+
+- **Backend:** FastAPI, Uvicorn, Pydantic, HTTPX, WebSockets, `asyncpg` (PostgreSQL), `aiomysql`/`PyMySQL` (MySQL/MariaDB), `pypdf`, `cryptography`, `numpy`
+- **Frontend:** React 18, TypeScript, Vite, React Flow, Monaco Editor
+- **Providers:** Groq API (LLM, Whisper STT, Orpheus TTS), Ollama (local LLM), ElevenLabs (optional TTS)
 
 ## Setup with Docker
 
-This is the recommended way to run the full stack locally.
-
 ```bash
 cd docker
-cp .env.example .env        # optional, only needed if you want to change defaults or add API keys
+cp .env.example .env
+# Edit .env with your APP_ENV, API_KEY_ENCRYPTION_SECRET, DATABASE_URL, and provider keys
 docker compose up --build
 ```
 
 Open `http://localhost:5173`.
 
-### Ollama (local model)
+## Local Development (Python Virtual Environment)
 
-Ollama is not bundled in the default compose file because the image is large and many people already have it running locally. Pick one option:
-
-**Already have Ollama on your machine:** nothing to do. Make sure a model is pulled:
+### 1. Backend
 
 ```bash
-ollama pull llama3.1
+python -m venv .venv
+# Windows PowerShell:
+.\.venv\Scripts\Activate.ps1
+# macOS / Linux:
+source .venv/bin/activate
+
+pip install -r apps/server/requirements.txt
+cp docker/.env.example apps/server/.env
 ```
 
-**Want Ollama inside Docker:** uncomment the `ollama` service block in `docker/docker-compose.yml`, then:
+Set `DATABASE_URL` in `apps/server/.env` to either PostgreSQL or MySQL/MariaDB:
 
-```bash
-docker compose up --build
-docker compose exec ollama ollama pull llama3.1
+```env
+# PostgreSQL
+DATABASE_URL=postgresql://sketchtect:sketchtect@localhost:5432/sketchtect
+
+# MySQL / MariaDB (e.g. XAMPP)
+DATABASE_URL=mysql://root:@127.0.0.1:3306/sketchtect
 ```
 
-**Want to skip local models and use Groq instead:** add these two lines to `docker/.env`:
+For Groq (recommended for low-latency chat and voice):
 
-```
-GROQ_API_KEY=your_key_here
+```env
 DEFAULT_MODEL_PROVIDER=groq
+GROQ_API_KEY=your_groq_api_key
+GROQ_MODEL=llama-3.3-70b-versatile
+GROQ_TTS_VOICE=autumn
+DEFAULT_STT_PROVIDER=groq_whisper
+DEFAULT_TTS_PROVIDER=groq_orpheus
 ```
 
-## Project layout
+Run the API server:
 
+```bash
+cd apps/server
+uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
+
+### 2. Frontend
+
+```bash
+npm install
+npm run dev:web
+```
+
+Open `http://localhost:5173`.
+
+## Production Configuration Checklist
+
+When running with `APP_ENV=production`:
+- Set `API_KEY_ENCRYPTION_SECRET` to a random string of at least 32 characters (server fails fast otherwise).
+- Set `CORS_ORIGINS` to your explicit production origin(s) (wildcard `*` is rejected).
+- Terminate HTTPS at a reverse proxy (e.g. Nginx) so `HttpOnly; Secure; SameSite=Lax` cookies and `wss://` WebSockets operate securely.
+- OpenAPI docs (`/docs`, `/redoc`, `/openapi.json`) are disabled automatically in production.
+- Never commit `.env` files or `.encryption_key` to Git.
+
+*(Note: For multi-replica horizontal scaling, replace the in-memory rate limiter in `apps/server/app/security/rate_limit.py` with Redis.)*
+
+## Project Layout
+
+```text
 apps/
-  server/   FastAPI backend: model providers, orchestrator, websocket gateway, voice pipeline, report engine
-  web/      React client: chat panel and React Flow diagram canvas
+  server/
+    app/
+      gateway/        WebSocket handler (streaming, pipelined TTS, auth, caps)
+      models/         LLM provider registry (Ollama, Groq) with shared HTTP pool
+      orchestrator/   State machine, prompts, read-only context window & summary
+      report/         Metrics, scoring rubric, Markdown export
+      repositories/   Dual PostgreSQL / MySQL data access layer
+      schemas/        Pydantic contracts (session, diagram, candidate profile)
+      security/       Auth, Fernet key vault, prompt guard, output verifier,
+                      resume parser, sliding-window rate limiter
+      voice/          STT/TTS provider registry
+  web/
+    src/
+      api/            Cookie-authenticated REST & WebSocket client
+      components/     Intake/resume scanner, briefing, chat, React Flow canvas,
+                      WireEdge router, report scorecard, history, replay, auth, BYOK
+      hooks/          Interview session, voice capture/playback, VAD
 packages/
-  diagram-schema/   shared diagram contract (TypeScript, mirrored in Python at apps/server/app/schemas/diagram.py)
-  shared-types/     shared session and websocket message types
+  diagram-schema/     Shared TypeScript diagram contract
+  shared-types/       Shared session and WebSocket message types
 docker/
+  .env.example
   docker-compose.yml
 ```
+
+## License
+
+MIT

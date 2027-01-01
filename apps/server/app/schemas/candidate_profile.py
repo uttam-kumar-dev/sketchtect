@@ -55,21 +55,24 @@ class CandidateProfile(BaseModel):
         return self
 
     def summary_for_prompt(self) -> str:
-        """Compact representation injected into the system prompt."""
+        """Compact sanitized representation injected into the system prompt."""
+        def _clean(value: str, limit: int = 120) -> str:
+            return value.replace("<", "").replace(">", "").replace("\r", " ").replace("\n", " ").strip()[:limit]
+
         parts = [
             f"YOE: {self.years_of_experience} ({self.experience_level.value})",
             f"Target role: {self.target_role.value}",
         ]
         if self.current_role_title:
-            parts.append(f"Current role: {self.current_role_title}")
+            parts.append(f"Current role: {_clean(self.current_role_title)}")
         if self.target_company_tier:
-            parts.append(f"Target company tier: {self.target_company_tier}")
+            parts.append(f"Target company tier: {_clean(self.target_company_tier)}")
         if self.target_package:
-            parts.append(f"Target package: {self.target_package}")
+            parts.append(f"Target package: {_clean(self.target_package)}")
         if self.current_tech_stack:
-            parts.append(f"Tech stack: {', '.join(self.current_tech_stack)}")
+            parts.append(f"Tech stack: {', '.join(_clean(t, 60) for t in self.current_tech_stack[:20])}")
         if self.areas_of_strength:
-            parts.append(f"Strengths: {', '.join(self.areas_of_strength)}")
+            parts.append(f"Strengths: {', '.join(_clean(t, 60) for t in self.areas_of_strength[:20])}")
         if self.areas_to_improve:
-            parts.append(f"Improvement areas: {', '.join(self.areas_to_improve)}")
+            parts.append(f"Improvement areas: {', '.join(_clean(t, 60) for t in self.areas_to_improve[:20])}")
         return " | ".join(parts)
