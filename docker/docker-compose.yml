@@ -29,7 +29,7 @@ services:
       dockerfile: Dockerfile
     container_name: sketchtect-server
     ports:
-      - "127.0.0.1:8001:8000"
+      - "${SERVER_BIND_IP:-127.0.0.1}:8001:8000"
     environment:
       APP_ENV: ${APP_ENV:-development}
       API_KEY_ENCRYPTION_SECRET: ${API_KEY_ENCRYPTION_SECRET:-}
